@@ -196,6 +196,50 @@ def phrases(slugs=None):
             if d.get("phrase") and (slugs is None or s in slugs)}
 
 
+_EN_CAPS = {
+    "pre-code": "Pre-Code", "western": "Western", "christmas": "Christmas", "halloween": "Halloween",
+    "american": "American", "british": "British", "french": "French", "italian": "Italian",
+    "japanese": "Japanese", "chinese": "Chinese", "canadian": "Canadian", "iranian": "Iranian",
+    "ukrainian": "Ukrainian", "russian": "Russian", "estonian": "Estonian", "spanish": "Spanish",
+    "yiddish": "Yiddish", "nazi": "Nazi", "hollywood": "Hollywood", "lovecraftian": "Lovecraftian",
+    "world war ii": "World War II", "hong kong": "Hong Kong", "cinemascope": "CinemaScope",
+    "technicolor": "Technicolor", "mgm": "MGM", "rko": "RKO", "hbo": "HBO", "bbc": "BBC",
+    "tv": "TV", "3d": "3D",
+}
+_EN_CAPS_RE = re.compile(r"(?<![\w])(" + "|".join(sorted(map(re.escape, _EN_CAPS), key=len, reverse=True)) + r")(?![\w])")
+# Sentence scraps: the phrase is cut where the first sentence stopped making sense as a genre.
+_EN_JUNK = re.compile(r"[.;:()\"]|\b(?!3d\b)\w*\d|\b(?:remake|work about|film by|account of|series)\b")
+_EN_LOOSE_END = re.compile(r"\b(?:the|a|an|of|in|by|and|or|from|about|that|which|first)\s*$")
+
+
+# Wikipedia's "road film" reaches us as "road"; these need the noun back.
+_EN_NEEDS_FILM = set("""road art biographical experimental silent satirical supernatural historical romantic
+    gothic dramatic period spy monster gangster disaster heist prison race surrealist dystopian sound feature
+    television propaganda animated concert trial survival underground essay coming-of-age anti-war yakuza vampire
+    detective zombie ghost samurai mountain cannibal circus compilation family pornographic psychedelic
+    pre-code neorealist tragicomic melodramatic absurdist ethnographic religious anti-fascist""".split())
+# Endings or openings that show the phrase is a scrap, not a genre.
+_EN_BAD_ENDS = set("""language structural absolute early color trick ephemeral 'b' ii i teen pink fabulist widescreen
+    cast pictures student style budget technicolor mouse hardy american british french italian japanese chinese
+    canadian iranian ukrainian russian estonian spanish yiddish german swiss""".split())
+_EN_BAD_START = re.compile(r"(?:ii|and)\b")
+_EN_BAD_WORD = re.compile(r"-(?:minute|themed)\b|^black and white$")
+
+
+def english(phrase):
+    """A Wikipedia phrase as the English page shows it, or None if it isn't a clean genre."""
+    p = (phrase or "").strip()
+    if not p or len(p) > 45 or _EN_JUNK.search(p) or _EN_LOOSE_END.search(p):
+        return None
+    last = re.split(r"[\s/]", p)[-1]
+    if last in _EN_BAD_ENDS or _EN_BAD_START.match(p) or _EN_BAD_WORD.search(p):
+        return None
+    if last in _EN_NEEDS_FILM:
+        p += " film"
+    p = _EN_CAPS_RE.sub(lambda m: _EN_CAPS[m.group(1)], p)
+    return p[:1].upper() + p[1:]
+
+
 def missing_greek():
     """Distinct phrases with no Greek version yet, most common first."""
     from collections import Counter

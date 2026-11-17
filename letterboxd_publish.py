@@ -139,6 +139,16 @@ def film_details(index):
         mins = d.get("min") or pg.get("min") or 0
         if dirs or cast or genres or mins:
             out[i] = [dirs[:3], cast[:6], list(dict.fromkeys(genres))[:3], mins]
+    # The genre as Wikipedia's first sentence puts it; shown in place of the
+    # basic genres when the phrase is clean.
+    try:
+        import letterboxd_wikigenre as wg
+        for slug, (phrase, _) in wg.phrases().items():
+            shown = wg.english(phrase)
+            if shown and slug in index:
+                out.setdefault(index[slug], [[], [], [], 0])[4:] = [shown]
+    except Exception as e:
+        print(f"Wikipedia genres unavailable ({e})")
     plots = {index[s]: t for s, t in _load_json(PLOTS_EN, {}).items() if s in index and t}
     return out, plots
 
@@ -596,7 +606,8 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
   function metaLine(i){
     const d = DETAILS[i], parts = [];
     if (d){
-      if (d[2].length) parts.push(d[2].slice(0, 2).join(", "));
+      if (d[4]) parts.push(d[4]);
+      else if (d[2].length) parts.push(d[2].slice(0, 2).join(", "));
       if (d[0].length) parts.push(`dir. ${d[0][0]}`);
       if (d[1].length) parts.push(d[1].slice(0, 3).join(", "));
     }
@@ -608,7 +619,7 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
     let facts = "";
     if (dir.length) facts += `<dt>Director</dt><dd>${esc(dir.join(", "))}</dd>`;
     if (cast.length) facts += `<dt>Cast</dt><dd>${esc(cast.join(", "))}</dd>`;
-    if (genres.length) facts += `<dt>Genre</dt><dd>${esc(genres.join(" · "))}</dd>`;
+    if (d[4] || genres.length) facts += `<dt>Genre</dt><dd>${esc(d[4] || genres.join(" · "))}</dd>`;
     if (mins) facts += `<dt>Running time</dt><dd>${mins} min</dd>`;
     return (PLOTS[i] ? `<p class="plot">${esc(PLOTS[i])}<span class="pnote">short summary written by Claude</span></p>` : "")
       + (facts ? `<dl class="facts">${facts}</dl>` : "")

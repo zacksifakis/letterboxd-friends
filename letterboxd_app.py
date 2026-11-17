@@ -671,6 +671,7 @@ def _parse_report(post_html, post_url, post_title):
     from bs4 import BeautifulSoup, NavigableString, Tag
     soup = BeautifulSoup(post_html, "html.parser")
     entries, week, section = [], None, ""
+    starting = [None]          # "(Starting 11/24)": the films below it open that day
 
     for block in soup.find_all(["p", "h2", "h3", "h4"]):
         text = block.get_text(" ", strip=True)
@@ -678,7 +679,7 @@ def _parse_report(post_html, post_url, post_title):
                         r"(\d{1,2}/\d{1,2}/\d{4})\s*\)", text)
         if head and len(text) < 80:
             week = (head.group(1).title(), _mdy(head.group(2)), _mdy(head.group(3)))
-            section = ""
+            section, starting[0] = "", None
             continue
         if week is None:
             continue
@@ -686,7 +687,7 @@ def _parse_report(post_html, post_url, post_title):
             if text.isupper():            # a new all-caps heading ends the listings
                 week = None
             elif block.find("em"):
-                section = text            # "New Releases", "Repertory", ...
+                section, starting[0] = text, None   # "New Releases", "Repertory", ...
             continue
 
         parts = []
@@ -697,6 +698,11 @@ def _parse_report(post_html, post_url, post_title):
                      if kind == "a" and re.search(r"letterboxd\.com/film/([^/?#]+)", href)]
             line = re.sub(r"\s+", " ", " ".join(label for _, _, label in parts)).strip()
             if not films:
+                later = re.fullmatch(r"\(?\s*(?:starting|opens?|from)\s+(\d{1,2})/(\d{1,2})\s*\)?", line, re.I)
+                if later:
+                    starting[0] = (int(later.group(1)), int(later.group(2)))
+                    parts.clear()
+                    return
                 # Now and then a film is listed without its Letterboxd link
                 # ("-Resident Evil - Marcus Point"): a listing line all the same
                 # when what follows the dash names a cinema. Its film is found later.
@@ -710,7 +716,8 @@ def _parse_report(post_html, post_url, post_title):
                 paren = re.match(r"\s*\(([^)]{1,60})\)", after)
                 if paren:
                     note, after = paren.group(1), after[paren.end():]
-                after = after.strip(" -–—:")
+                # "-Noir-Vember! (A, B, C) - 8p 11/12 at …": the bracket closes after the last film.
+                after = after.strip(" -–—:").lstrip(")").strip(" -–—:")
                 pieces = [v.strip(" -–—") for v in re.split(r"\s*,\s*", after) if v.strip(" -–—")]
                 # "7p, 9:45p 10/13 at Flix" lists two times for one date: a
                 # bare time belongs with the piece after it, not on its own.
@@ -731,7 +738,20 @@ def _parse_report(post_html, post_url, post_title):
                     inside = sorted(((len(lbl), h) for lbl, h in vlinks if v in lbl or lbl in v), reverse=True)
                     if exact or inside:
                         links[v] = exact[0] if exact else inside[0][1]
+                if starting[0]:
+                    m, d = starting[0]
+                    span = f"{m}/{d}–{week[2].month}/{week[2].day} at "
+                    dated = {v: v if re.search(r"\d", v) else span + v for v in venues}
+                    venues = [dated[v] for v in venues]
+                    links = {dated[v]: h for v, h in links.items()}
+                named = []
                 for slug, label in films:
+                    # "Dune: Part One & Two": the second link is only "Two".
+                    num = r"(?:one|two|three|four|five|[1-9]|i{1,3}|iv|v)"
+                    if named and re.fullmatch(num, label, re.I) and len(named[-1].split()) >= 2 \
+                            and re.fullmatch(num, named[-1].rsplit(" ", 1)[1], re.I):
+                        label = named[-1].rsplit(" ", 1)[0] + " " + label
+                    named.append(label)
                     entries.append({"slug": slug, "title": label, "section": section,
                                     "venues": venues, "links": links, "note": note, "week": week[0],
                                     "start": week[1].isoformat(), "end": week[2].isoformat(),
@@ -1134,6 +1154,9 @@ def madison_listings():
     order = lambda d: sorted(d.values(), key=lambda x: (-x["seats"], x["title"].lower()))
     return {"asOf": data.get("asOf", ""), "latest": data.get("latest"),
             "now": order(now), "soon": order(soon),
+            # Next week as the newest issue's full "This Week" listing, not last
+            # issue's preview of what's new: a film missing from it has ended.
+            "soonFull": any(x.get("week") == "This Week" for x in soon.values()),
             "boxoffice": {"at": chart["at"], "weekend": chart.get("weekend", ""),
                           "rows": len(chart["rows"])} if chart else None,
             "learned": {k: v for k, v in learned.items() if k != "model"} | {"usingModel": bool(learned["model"])},

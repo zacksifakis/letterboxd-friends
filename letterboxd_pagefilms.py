@@ -170,16 +170,28 @@ def head(title):
     return re.split(r"\s*(?:&|:|\s[-–]\s|\band\b|\bκαι\b)\s*", title, maxsplit=1)[0]
 
 
-def _pick(cands, films, hint_year=None):
-    """One film out of several with the same title: a printed year, else the newest."""
-    cands = list(dict.fromkeys(cands))
+def _pick(cands, films, hint_year=None, greek=False):
+    """
+    One film out of several with the same title: a printed year; else a current
+    release (the newest); else, for a Greek title, the film more title sources
+    give that name ("Οι Δαιμονισμένες" is Russell's The Devils, 1971, more than
+    The Demoniacs, 1974), and for an English one the film more friends saw
+    (Sherlock Holmes, 2009, not 1932).
+    """
+    sources = {c: cands.count(c) for c in cands}
+    cands = list(sources)
     known = [c for c in cands if c in films]
     if hint_year:
         exact = [c for c in known if films[c][1] == hint_year]
         if exact:
             return exact[0]
+    new = [c for c in known if _recent(c, films, 1)]
+    if new:
+        return max(new, key=lambda c: (films[c][1] or "0", films[c][2]))
     if known:
-        return max(known, key=lambda c: (films[c][1] or "0", films[c][2]))
+        if greek:
+            return max(known, key=lambda c: (sources[c], films[c][2], films[c][1] or "0"))
+        return max(known, key=lambda c: (films[c][2], sources[c], films[c][1] or "0"))
     return cands[0]
 
 
@@ -210,6 +222,11 @@ def _recent(slug, films, years=2):
     return y.isdigit() and int(y) >= time.localtime().tm_year - years
 
 
+def _bare_title(t):
+    """'The Wolfman' → 'wolfman': for comparing a bracketed English title with a film's."""
+    return re.sub(r"^(?:the|a|an)\s+", "", norm(t))
+
+
 def match_line(line, ix, listing=False, year=None):
     """
     (slug or 'imdb:tt…', how) for a line that is a film's title, else None.
@@ -229,7 +246,10 @@ def match_line(line, ix, listing=False, year=None):
         key = norm(text)
         hit = ix["by_title"].get(key) if key else None
         if hit:
-            slug = _pick(hit, ix["films"], hint)
+            # "Ο Λυκάνθρωπος (Wolfman)": a bracketed English title says which of the films it is.
+            said = {_bare_title(p) for p in re.findall(r"\(([^()]*[A-Za-z][^()]*)\)", line)} - {""}
+            named = [c for c in dict.fromkeys(hit) if c in ix["films"] and _bare_title(ix["films"][c][0]) in said]
+            slug = named[0] if len(named) == 1 else _pick(hit, ix["films"], hint, greek=bool(GREEK.search(text)))
             if hint and slug in ix["films"] and ix["films"][slug][1].isdigit() \
                     and abs(int(ix["films"][slug][1]) - int(hint)) > 1:
                 return None                     # the page says another year: some other film of that name

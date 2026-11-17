@@ -27,6 +27,40 @@ REPORT = """
 """
 
 
+LATER = """
+<p><strong>NEXT WEEK (11/19/2026-11/25/2026)</strong></p>
+<p><em><strong>New Releases</strong></em></p>
+<p><strong>-<a href="https://letterboxd.com/film/club-kid/">Club Kid</a> - <a href="https://amc.example/ck">AMC</a>, Marcus Point<br>
+</strong><em><strong>(Starting 11/24)<br></strong></em><strong>-<a href="https://letterboxd.com/film/hexed-2026/">Hexed</a> -
+<a href="https://amc.example/hx">AMC</a>, Marcus Palace</strong></p>
+<p><em><strong>Repertory</strong></em></p>
+<p>-Noir-Vember! (<a href="https://letterboxd.com/film/the-hitch-hiker/">The Hitch-Hiker</a>,
+<a href="https://letterboxd.com/film/the-third-man/">The Third Man</a>) - <a href="https://ig.example/p">8p 11/20 at Aftershock Classic Arcade</a><br>
+-<a href="https://letterboxd.com/film/dune-2021/">Dune: Part One</a> &amp; <a href="https://letterboxd.com/film/dune-part-two/">Two</a>
+Double Feature - <a href="https://amc.example/dune">6p 11/21 at AMC</a><br>
+-<a href="https://letterboxd.com/film/the-thing/">The Thing</a> &amp; <a href="https://letterboxd.com/film/halloween-1978/">Halloween</a> - AMC</p>
+"""
+
+
+class NewsletterLaterOpenings(unittest.TestCase):
+    def setUp(self):
+        es = app._parse_report(LATER, "https://news.example/p/r", "Screening Report 11/11/2026")
+        self.by = {e["slug"]: e for e in es}
+
+    def test_starting_subheading_dates_the_films_below_it(self):
+        self.assertEqual(self.by["club-kid"]["venues"], ["AMC", "Marcus Point"])
+        self.assertEqual(self.by["hexed-2026"]["venues"], ["11/24–11/25 at AMC", "11/24–11/25 at Marcus Palace"])
+        self.assertEqual(self.by["hexed-2026"]["links"], {"11/24–11/25 at AMC": "https://amc.example/hx"})
+        self.assertEqual(self.by["the-thing"]["venues"], ["AMC"])          # a new section ends it
+
+    def test_bracketed_programme_venue_is_clean(self):
+        self.assertEqual(self.by["the-third-man"]["venues"], ["8p 11/20 at Aftershock Classic Arcade"])
+
+    def test_numbered_parts_take_the_first_title(self):
+        self.assertEqual(self.by["dune-part-two"]["title"], "Dune: Part Two")
+        self.assertEqual(self.by["halloween-1978"]["title"], "Halloween")
+
+
 class NewsletterParser(unittest.TestCase):
     def setUp(self):
         self.entries = app._parse_report(REPORT, "https://news.example/p/report", "Screening Report 10/7/2026")

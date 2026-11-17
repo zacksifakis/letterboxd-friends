@@ -163,7 +163,8 @@ function renderMadison(){
     // preview of what's new, not a full listing (that comes with Wednesday's
     // issue), so only what's certain is marked: listed there, or a one-off
     // screening whose dates are all this week. A regular run not in the
-    // preview may well continue: "?".
+    // preview may well continue: "?". Once Wednesday's issue lists next week
+    // in full (soonFull), a film missing from it has ended.
     let carry = "";
     if (MAD.showing === "now" && d.soon.length) {
       const nx = MAD.soon.get(x.slug);
@@ -171,6 +172,8 @@ function renderMadison(){
         carry = `<span class="tag today" title="also in next week's listings: ${(nx.venues || []).join(", ")}">\u2713 next week too</span>`;
       else if (!x.allWeek && (x.days || []).length)
         carry = `<span class="tag" title="its screenings are all this week">\u2717 not next week</span>`;
+      else if (d.soonFull)
+        carry = `<span class="tag" title="not in the newsletter's full listing for next week">\u2717 not next week</span>`;
       else if (x.box)
         carry = boxTag(x.box, x);
       else if (x.early)
@@ -470,7 +473,7 @@ async function showResults(period){
   const res = await fetch("/api/results?period="+encodeURIComponent(period));
   if(!res.ok){ alert("No saved results for "+period); return; }
   const d = await res.json();
-  rows = d.rows; curPeriod = d.period; maxCount = Math.max(1,...rows.map(r=>r.count));
+  rows = d.rows; curPeriod = d.period; maxCount = rows.reduce((m, r) => Math.max(m, r.count), 1);   // not Math.max(...rows): Safari caps arguments at 65,536
   computeRanks();
   $("resultsCard").style.display="block";
   $("sPeriod").textContent = d.period === "all" ? "All years" : d.period; $("sFilms").textContent=rows.length.toLocaleString();

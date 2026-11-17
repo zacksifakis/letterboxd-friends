@@ -23,6 +23,26 @@ class Matching(unittest.TestCase):
     def test_greek_title_picks_the_newest_film(self):
         self.assertEqual(pf.match_line("Οδύσσεια", IX, listing=True), ("the-odyssey-2026", "greek title"))
 
+    def test_old_films_sharing_a_greek_title_go_by_sources_then_viewers(self):
+        films = {"the-devils": ("The Devils", "1971", 79), "the-demoniacs": ("The Demoniacs", "1974", 7)}
+        ix = {"films": films, "tt2slug": {}, "recent": [],
+              "by_title": {"οι δαιμονισμενεσ": ["the-devils", "the-demoniacs", "the-devils", "the-devils"]}}
+        self.assertEqual(pf.match_line("Οι Δαιμονισμένες (Επανέκδοση σε 4Κ)", ix, listing=True)[0], "the-devils")
+
+    def test_a_bracketed_english_title_names_the_film(self):
+        films = {"the-wolfman": ("The Wolfman", "2010", 20), "the-wolf-man-1941": ("The Wolf Man", "1941", 35)}
+        ix = {"films": films, "tt2slug": {}, "recent": [],
+              "by_title": {"ο λυκανθρωποσ": ["the-wolf-man-1941", "the-wolfman", "the-wolf-man-1941"]}}
+        self.assertEqual(pf.match_line("Ο Λυκάνθρωπος (Wolfman)", ix, listing=True)[0], "the-wolfman")
+        self.assertEqual(pf.match_line("Ο Λυκάνθρωπος", ix, listing=True)[0], "the-wolf-man-1941")
+
+    def test_old_films_sharing_an_english_title_go_by_viewers(self):
+        films = {"sherlock-holmes-1932": ("Sherlock Holmes", "1932", 7),
+                 "sherlock-holmes-2009": ("Sherlock Holmes", "2009", 52)}
+        ix = {"films": films, "tt2slug": {}, "recent": [], "by_title": {"sherlock holmes": [
+            "sherlock-holmes-1932", "sherlock-holmes-2009", "sherlock-holmes-1932"]}}
+        self.assertEqual(pf.match_line("Sherlock Holmes", ix, listing=True)[0], "sherlock-holmes-2009")
+
     def test_a_printed_year_wins(self):
         self.assertEqual(pf.match_line("Οδύσσεια (1997)", IX)[0], "the-odyssey")
 

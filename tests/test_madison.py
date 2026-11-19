@@ -33,6 +33,7 @@ LATER = """
 <p><strong>-<a href="https://letterboxd.com/film/club-kid/">Club Kid</a> - <a href="https://amc.example/ck">AMC</a>, Marcus Point<br>
 </strong><em><strong>(Starting 11/24)<br></strong></em><strong>-<a href="https://letterboxd.com/film/hexed-2026/">Hexed</a> -
 <a href="https://amc.example/hx">AMC</a>, Marcus Palace</strong></p>
+<p>-<a href="https://letterboxd.com/film/wicker/">Wicker</a> - Marcus Point</p>
 <p><em><strong>Repertory</strong></em></p>
 <p>-Noir-Vember! (<a href="https://letterboxd.com/film/the-hitch-hiker/">The Hitch-Hiker</a>,
 <a href="https://letterboxd.com/film/the-third-man/">The Third Man</a>) - <a href="https://ig.example/p">8p 11/20 at Aftershock Classic Arcade</a><br>
@@ -51,7 +52,8 @@ class NewsletterLaterOpenings(unittest.TestCase):
         self.assertEqual(self.by["club-kid"]["venues"], ["AMC", "Marcus Point"])
         self.assertEqual(self.by["hexed-2026"]["venues"], ["11/24–11/25 at AMC", "11/24–11/25 at Marcus Palace"])
         self.assertEqual(self.by["hexed-2026"]["links"], {"11/24–11/25 at AMC": "https://amc.example/hx"})
-        self.assertEqual(self.by["the-thing"]["venues"], ["AMC"])          # a new section ends it
+        self.assertEqual(self.by["wicker"]["venues"], ["Marcus Point"])    # a new paragraph ends it
+        self.assertEqual(self.by["the-thing"]["venues"], ["AMC"])          # and so does a new section
 
     def test_bracketed_programme_venue_is_clean(self):
         self.assertEqual(self.by["the-third-man"]["venues"], ["8p 11/20 at Aftershock Classic Arcade"])

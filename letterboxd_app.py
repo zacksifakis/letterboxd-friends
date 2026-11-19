@@ -671,10 +671,11 @@ def _parse_report(post_html, post_url, post_title):
     from bs4 import BeautifulSoup, NavigableString, Tag
     soup = BeautifulSoup(post_html, "html.parser")
     entries, week, section = [], None, ""
-    starting = [None]          # "(Starting 11/24)": the films below it open that day
+    starting = [None]          # "(Starting 11/24)": the films below it, in the same paragraph, open that day
 
     for block in soup.find_all(["p", "h2", "h3", "h4"]):
         text = block.get_text(" ", strip=True)
+        starting[0] = None     # films still running from before follow in a new paragraph
         head = re.match(r"(THIS WEEK|NEXT WEEK)\b[^()]*\(\s*(\d{1,2}/\d{1,2}/\d{4})\s*[-–]\s*"
                         r"(\d{1,2}/\d{1,2}/\d{4})\s*\)", text)
         if head and len(text) < 80:

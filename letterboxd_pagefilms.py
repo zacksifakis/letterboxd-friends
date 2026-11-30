@@ -339,7 +339,7 @@ def match_card(c, ix):
     return None
 
 
-def films_on(url, limit=150, cross_check=True):
+def films_on(url, limit=1000, cross_check=True):
     """{"url", "title", "films": [...], "unmatched": [...]} for a web page."""
     url, page = fetch(url)
     ix = index()
@@ -609,7 +609,7 @@ def _mostly_recent(items, ix):
     return n >= 3 and new >= 0.6 * n
 
 
-def films_in_text(text, limit=200, searches=60):
+def films_in_text(text, limit=2000, searches=200):
     """The films in a pasted list, in the shape films_on() returns."""
     ix = index()
     found, unmatched, searched = {}, [], 0

@@ -1665,7 +1665,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/pagetext":            # a pasted list of films
             n = int(self.headers.get("Content-Length") or 0)
             try:
-                text = str(json.loads(self.rfile.read(n) or b"{}").get("text", ""))[:100_000]
+                text = str(json.loads(self.rfile.read(n) or b"{}").get("text", ""))[:1_000_000]
             except json.JSONDecodeError:
                 return self._send(400, {"error": "bad json"})
             if not text.strip():

@@ -15,6 +15,7 @@ import sys
 import json
 import glob
 import gzip
+import hashlib
 import base64
 import datetime
 
@@ -86,33 +87,66 @@ def pack(obj):
     return base64.b64encode(gzip.compress(raw, 9, mtime=0)).decode("ascii")
 
 
-def attach_posters(data, template_len):
+SITE_LIMIT = 60_000_000        # a publish from files takes 64 MiB in all; keep a margin
+
+
+def write_posters(data, template_len, out):
     """
-    Posters to embed: ({film number: base64 WebP}, {period: lowest seat count
-    with a poster}). If the page would outgrow claude.ai's limit, years get
-    fewer posters (40, 30, 20, 15, 10, 5, then none) — decades and this year keep
+    Posters live beside the page, one small file per list
+    (posters/<list>-<hash>.json, {film number: base64 WebP}), which the page
+    fetches when that list is opened. The hash changes with the contents, so a
+    browser never pairs an old file with a new page's film numbers.
+
+    Returns ({list: file}, {list: lowest seat count with a poster}, line for
+    the log). If the whole site would outgrow SITE_LIMIT, single years get
+    fewer posters (100, 80, 60, 40, 20, then none); decades and this year keep
     their top 100.
     """
     try:
         import letterboxd_posters as lp
     except Exception:
-        return {}, {}
+        return {}, {}, "posters: unavailable"
     films = data["films"]
     index = {f[0]: i for i, f in enumerate(films)}
     lists = {p: [(films[i][0], c) for i, c in v["rows"]] for p, v in data["periods"].items()}
-    size = template_len + len(pack(data))
-    for year_top in (lp.YEAR_TOP, 30, 20, 15, 10, 5, 0):
-        posters, floor = lp.embed(lists, index, year_top) if year_top else lp.embed(
+    page = template_len + len(pack(data)) + 80 * len(lists)
+    blobs, floor = {}, {}
+    for year_top in (lp.YEAR_TOP, 80, 60, 40, 20, 0):
+        per, floor = lp.embed_lists(lists, index, year_top) if year_top else lp.embed_lists(
             {p: v for p, v in lists.items() if lp.depth(p) == lp.TOP}, index, 0)
-        extra = sum(len(b) + 12 for b in posters.values()) + 20 * len(floor)
-        if size + extra <= PAGE_LIMIT:
-            return posters, floor
-    return {}, {}
+        blobs = {p: json.dumps(got, separators=(",", ":")).encode() for p, got in per.items() if got}
+        if page + sum(map(len, blobs.values())) <= SITE_LIMIT:
+            break
+    else:
+        blobs, floor = {}, {}
+
+    folder = os.path.join(os.path.dirname(os.path.abspath(out)), "posters")
+    os.makedirs(folder, exist_ok=True)
+    for old in glob.glob(os.path.join(folder, "*.json")):
+        os.remove(old)                                    # last build's files
+    files = {}
+    for p, b in blobs.items():
+        name = f"{p}-{hashlib.sha1(b).hexdigest()[:10]}.json"
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(b)
+        files[p] = "posters/" + name
+    unique = len({k for p in blobs for k in json.loads(blobs[p])})
+    mb = sum(map(len, blobs.values())) / 1e6
+    line = (f"posters: {unique:,} films across {len(files)} lists, "
+            f"{len(files)} files in {folder} ({mb:.1f} MB)")
+    return files, {p: v for p, v in floor.items() if p in files}, line
 
 
-def poster_line(posters, poster_min):
-    kb = sum(len(b) for b in posters.values()) / 1e6
-    return f"posters: {len(posters):,} embedded ({kb:.1f} MB) across {len(poster_min)} lists"
+def write_manifest(out, poster_files):
+    """files.json beside the page: every file to publish, as publish_files takes them."""
+    folder = os.path.dirname(os.path.abspath(out))
+    files = [{"as": "index.html", "path": os.path.abspath(out)}]
+    files += [{"as": f, "path": os.path.join(folder, f)} for f in sorted(poster_files.values())]
+    manifest = os.path.join(folder, "files.json")
+    with open(manifest, "w") as f:
+        json.dump(files, f, indent=1)
+    total = sum(os.path.getsize(x["path"]) for x in files)
+    return f"files: {len(files)} to publish, {total / 1e6:.1f} MB in all, listed in {manifest}"
 
 
 PLOTS_EN = os.path.join(HOME, ".letterboxd_cache", "plots_en_claude.json")
@@ -173,6 +207,7 @@ def main():
     if len(sys.argv) < 2:
         raise SystemExit("usage: python3 letterboxd_publish.py OUTPUT.html")
     out = sys.argv[1]
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 
     raw = {}
     for path in glob.glob(f"{HOME}/friends_watched_*.csv"):
@@ -209,10 +244,10 @@ def main():
     house = house_size()
     details, plots = film_details(index)
     base = {"house": house, "films": films, "periods": periods, "details": details, "plots": plots}
-    posters, poster_min = attach_posters(base, len(TEMPLATE))
+    poster_files, poster_min, poster_log = write_posters(base, len(TEMPLATE), out)
     page = (TEMPLATE.replace("__HOUSE__", str(house)).replace("__FOLLOW__", str(follow_size()))
-                    .replace("__DATA__", pack(dict(base, posterMin=poster_min)))
-                    .replace("__POSTERS__", json.dumps({"posters": posters}, separators=(",", ":"))))
+                    .replace("__DATA__", pack(dict(base, posterMin=poster_min, posterFiles=poster_files)))
+                    .replace("__POSTERS__", "{}"))
 
     if "--standalone" in sys.argv:
         # Hosted anywhere other than claude.ai there's no wrapper document, so
@@ -230,7 +265,8 @@ def main():
     print(f"wrote {out}: {len(periods)} lists, {n_rows:,} rows, {len(films):,} films, "
           f"house of {house}, details for {len(details):,}, summaries for {len(plots):,}, "
           f"{os.path.getsize(out) / 1e6:.1f} MB")
-    print(poster_line(posters, poster_min))
+    print(poster_log)
+    print(write_manifest(out, poster_files))
 
 
 TEMPLATE = r"""<meta charset="utf-8">
@@ -544,9 +580,22 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
   // claude.ai pages can only show images carried inside the page, so each
   // poster is a small base64 WebP. POSTER_MIN holds, per list, the lowest seat
   // count that gets one — posters always stop at a change of rank.
+  // Each list's posters sit in their own file beside the page
+  // (DATA.posterFiles), fetched the first time that list is opened.
   const POSTERS = DATA.posters || {}, POSTER_MIN = DATA.posterMin || {};
+  const POSTER_FILES = DATA.posterFiles || {}, posterLoads = {};
   let pmin = Infinity;
-  function setPosters(p){ pmin = p in POSTER_MIN ? POSTER_MIN[p] : Infinity; }
+  function loadPosters(p){
+    if (!POSTER_FILES[p]) return Promise.resolve(true);
+    return posterLoads[p] || (posterLoads[p] = fetch(POSTER_FILES[p])
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(o => { Object.assign(POSTERS, o); return true; })
+      .catch(() => { delete posterLoads[p]; return false; }));
+  }
+  async function setPosters(p){
+    const ok = await loadPosters(p);
+    if (cur === p) pmin = ok && p in POSTER_MIN ? POSTER_MIN[p] : Infinity;
+  }
   function hasPoster(x){ return x.c >= pmin && POSTERS[x.f] !== undefined; }
   function withPoster(x, href, inner){
     if (pmin === Infinity) return inner;
@@ -690,9 +739,9 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
     $("moreInfo").textContent = `${fmt(rendered)} of ${fmt(view.length)} shown`;
   }
 
-  function setPeriod(p){
+  async function setPeriod(p){
     cur = p;
-    setPosters(p);
+    pmin = Infinity;
     const all = ranked(p), P = PERIODS[p];
     $("pick").value = p;
     $("asof").textContent = `compiled ${niceDate(P.asOf)}`;
@@ -708,7 +757,17 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
       : runner ? `Runner-up: ${FILMS[runner.f][1]}, with ${runner.c}.` : "";
     fillSeats(top.c);
     $("seatCap").innerHTML = `Each seat is one person I follow · <b>${top.c}</b> of ${HOUSE} filled`;
+    // Wait briefly for the list's poster file so the rows draw once; on a
+    // slow connection draw them now and again when the posters arrive.
+    const posters = setPosters(p);
+    const inTime = await Promise.race([posters.then(() => true),
+                                       new Promise(ok => setTimeout(() => ok(false), 1500))]);
+    if (cur !== p) return;
     buildView();
+    if (!inTime){
+      await posters;
+      if (cur === p && pmin !== Infinity) buildView();
+    }
   }
 
   $("pick").addEventListener("change", e => setPeriod(e.target.value));
@@ -781,10 +840,11 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
     box.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => jump(c.dataset.p, +c.dataset.f)));
   }
 
-  function jump(p, f){
+  async function jump(p, f){
     $("filter").value = ""; $("minSeats").value = "1";
     sortKey = "count"; sortDir = -1;
-    setPeriod(p);
+    await setPeriod(p);
+    if (cur !== p) return;
     const idx = view.findIndex(x => x.f === f);
     if (idx < 0) return;
     while (rendered <= idx) append();

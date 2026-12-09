@@ -247,8 +247,11 @@ def fetch_labels(cache):
         time.sleep(0.4)
 
 
+DETAIL_TOP = 300     # cast/genre/runtime for each list's top 300 (150 until Dec 2026)
+
+
 def main():
-    top = 150
+    top = DETAIL_TOP
     if "--detail-top" in sys.argv:
         top = int(sys.argv[sys.argv.index("--detail-top") + 1])
 

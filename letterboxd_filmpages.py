@@ -79,13 +79,16 @@ def people(page):
     return clean(dirs, 3), clean(cast, 6)
 
 
+DEPTH = 300          # each list's top 300 (100 until Dec 2026)
+
+
 def targets():
-    """The films that get posters, then the rest of every list's top 100."""
+    """The films that get posters, then the rest of every list's top DEPTH."""
     import letterboxd_posters as lp
     out = lp.wanted()
     seen = set(out)
     for ranked in lp._lists().values():
-        for s in lp.top_slugs(ranked, 100):
+        for s in lp.top_slugs(ranked, DEPTH):
             if s not in seen:
                 seen.add(s)
                 out.append(s)

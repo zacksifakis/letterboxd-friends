@@ -214,10 +214,11 @@ def main():
     if len(sys.argv) < 2:
         raise SystemExit("usage: python3 letterboxd_publish_el.py OUTPUT.html [--standalone]")
     out = sys.argv[1]
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     data, stats = build_data()
     data["plots"] = plots_for(data["films"])
     stats["plots"] = len(data["plots"])
-    posters, data["posterMin"] = base.attach_posters(data, len(TEMPLATE))
+    data["posterFiles"], data["posterMin"], poster_log = base.write_posters(data, len(TEMPLATE), out)
     house = str(data["house"])
     kinds_used = {k for _, k in data["plots"].values()}
     note = ((" Περιλήψεις: TMDB. Αυτό το προϊόν χρησιμοποιεί το TMDB API αλλά δεν έχει την έγκριση"
@@ -227,8 +228,7 @@ def main():
     page = (TEMPLATE.replace("__HOUSE__", house).replace("__FOLLOW__", str(base.follow_size()))
                     .replace("__TMDB_NOTE__", note)
                     .replace("__DATA__", base.pack(data))
-                    .replace("__POSTERS__", json.dumps({"posters": posters}, separators=(",", ":"))))
-    data["posters"] = posters
+                    .replace("__POSTERS__", "{}"))
 
     if "--standalone" in sys.argv:
         head, body = page.split('<div class="page" lang="el">', 1)
@@ -242,7 +242,8 @@ def main():
     print(f"wrote {out}: {stats['films']:,} films, {stats['greek_titles']:,} Greek titles, "
           f"details for {stats['details']:,}, genres for {stats['genres']:,}, summaries for {stats['plots']:,}, "
           f"{os.path.getsize(out) / 1e6:.1f} MB")
-    print(base.poster_line(data["posters"], data["posterMin"]))
+    print(poster_log)
+    print(base.write_manifest(out, data["posterFiles"]))
 
 
 TEMPLATE = r"""<meta charset="utf-8">
@@ -564,9 +565,22 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
   // claude.ai pages can only show images carried inside the page, so each
   // poster is a small base64 WebP. POSTER_MIN holds, per list, the lowest seat
   // count that gets one — posters always stop at a change of rank.
+  // Each list's posters sit in their own file beside the page
+  // (DATA.posterFiles), fetched the first time that list is opened.
   const POSTERS = DATA.posters || {}, POSTER_MIN = DATA.posterMin || {};
+  const POSTER_FILES = DATA.posterFiles || {}, posterLoads = {};
   let pmin = Infinity;
-  function setPosters(p){ pmin = p in POSTER_MIN ? POSTER_MIN[p] : Infinity; }
+  function loadPosters(p){
+    if (!POSTER_FILES[p]) return Promise.resolve(true);
+    return posterLoads[p] || (posterLoads[p] = fetch(POSTER_FILES[p])
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(o => { Object.assign(POSTERS, o); return true; })
+      .catch(() => { delete posterLoads[p]; return false; }));
+  }
+  async function setPosters(p){
+    const ok = await loadPosters(p);
+    if (cur === p) pmin = ok && p in POSTER_MIN ? POSTER_MIN[p] : Infinity;
+  }
   function hasPoster(x){ return x.c >= pmin && POSTERS[x.f] !== undefined; }
   function withPoster(x, href, inner){
     if (pmin === Infinity) return inner;
@@ -765,9 +779,9 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
     $("genre").value = counts.has(keep) ? keep : "";
   }
 
-  function setPeriod(p){
+  async function setPeriod(p){
     cur = p;
-    setPosters(p);
+    pmin = Infinity;
     fillGenres(p);
     const all = ranked(p), P = PERIODS[p];
     $("pick").value = p;
@@ -787,7 +801,17 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
       : runner ? `Δεύτερη: ${shown(runner.f)}, με ${runner.c}.` : "";
     fillSeats(top.c);
     $("seatCap").innerHTML = `Κάθε θέση είναι ένας άνθρωπος που ακολουθώ · <b>${top.c}</b> από ${HOUSE} κατειλημμένες`;
+    // Wait briefly for the list's poster file so the rows draw once; on a
+    // slow connection draw them now and again when the posters arrive.
+    const posters = setPosters(p);
+    const inTime = await Promise.race([posters.then(() => true),
+                                       new Promise(ok => setTimeout(() => ok(false), 1500))]);
+    if (cur !== p) return;
     buildView();
+    if (!inTime){
+      await posters;
+      if (cur === p && pmin !== Infinity) buildView();
+    }
   }
 
   $("pick").addEventListener("change", e => setPeriod(e.target.value));
@@ -848,10 +872,11 @@ footer .wrap{padding-block:18px 30px;font:400 12px/1.6 var(--mono);color:var(--f
     box.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => jump(c.dataset.p, +c.dataset.f)));
   }
 
-  function jump(p, f){
+  async function jump(p, f){
     $("filter").value = ""; $("minSeats").value = "1"; $("genre").value = "";
     sortKey = "count"; sortDir = -1;
-    setPeriod(p);
+    await setPeriod(p);
+    if (cur !== p) return;
     const idx = view.findIndex(x => x.f === f);
     if (idx < 0) return;
     while (rendered <= idx) append();

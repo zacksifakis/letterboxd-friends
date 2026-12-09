@@ -36,10 +36,18 @@ HOME = os.path.expanduser("~")
 CACHE = os.path.join(HOME, ".letterboxd_cache", "posters")
 INDEX = os.path.join(HOME, ".letterboxd_cache", "posters.json")
 TOP = 100                   # decades and the current year
-YEAR_TOP = 40               # every other year
+YEAR_TOP = 100              # every other year (40 until Dec 2026, when posters moved
+                            # out of the page into one file per list)
 W, H = 70, 105              # stored size; shown at about half, so sharp on Retina
 WEBP_QUALITY = 58           # 65 → 58 (Oct 2026) to fit the Greek page's growing details
+FALLBACK = (60, 40, 20)     # shallower poster depths to show while a list fills in
 RETRY_FAILED_AFTER_DAYS = 3
+RETRY_NONE_AFTER_DAYS = 7        # films with no poster yet are checked again weekly
+
+
+def _when(v):
+    """When a 'none' was recorded; old entries stored True (= long ago)."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
 
 def _load_index():
@@ -95,7 +103,7 @@ def depth(period, year_top=YEAR_TOP):
     return TOP if period.endswith("s") or period == str(datetime.now().year) else year_top
 
 
-def wanted():
+def wanted(year_top=YEAR_TOP):
     """Slugs needing a poster, most useful first: this year, decades, then years newest-first."""
     lists = _lists()
     this_year = str(datetime.now().year)
@@ -103,7 +111,7 @@ def wanted():
              + sorted((p for p in lists if not p.endswith("s") and p != this_year), reverse=True))
     seen, out = set(), []
     for p in order:
-        for s in top_slugs(lists.get(p, []), depth(p)):
+        for s in top_slugs(lists.get(p, []), depth(p, year_top)):
             if s not in seen:
                 seen.add(s)
                 out.append(s)
@@ -131,8 +139,8 @@ def fetch(max_n=None, delay=0.6, log=print):
         if have(s):
             continue
         e = ix.get(s, {})
-        if e.get("none"):
-            continue                                      # Letterboxd has no poster
+        if e.get("none") and now - _when(e["none"]) < RETRY_NONE_AFTER_DAYS * 86400:
+            continue                                      # no poster yet — new films get one later
         if e.get("failed") and now - e["failed"] < RETRY_FAILED_AFTER_DAYS * 86400:
             continue
         todo.append(s)
@@ -174,7 +182,7 @@ def fetch(max_n=None, delay=0.6, log=print):
         elif url == "":
             none += 1
             blocked_streak = 0
-            ix[slug] = {"none": True}                     # no poster on Letterboxd
+            ix[slug] = {"none": now}                      # no poster on Letterboxd (yet)
         else:
             blocked_streak = 0
             try:
@@ -226,32 +234,49 @@ def _webp_b64(slug):
     return _encoded[slug]
 
 
-def embed(lists, film_index, year_top=YEAR_TOP):
+def embed_lists(lists, film_index, year_top=YEAR_TOP):
     """
-    Posters to embed in a page. `lists` is {period: [(slug, count), ...]} in
-    rank order and `film_index` maps slug -> the page's film number. Returns
-    ({film number: base64 WebP}, {period: lowest count that gets a poster}).
+    Posters per list. `lists` is {period: [(slug, count), ...]} in rank order
+    and `film_index` maps slug -> the page's film number. Returns
+    ({period: {film number: base64 WebP}}, {period: lowest count that gets a poster}).
 
     A list gets posters once at least 90% of its top films have been tried, so
     one film new to the top doesn't hide the rest; the odd missing poster
     shows as a blank placeholder.
     """
     ix = _load_index()
-    posters, floor = {}, {}
+    per, floor = {}, {}
     for period, ranked in lists.items():
-        top = top_slugs(ranked, depth(period, year_top))
         # Show a list's posters once nearly all of them are in. Requiring every
         # last one meant a single film new to the top 100 hid the whole list's.
-        tried = sum(1 for s in top if have(s) or s in ix)
-        if not top or tried < 0.9 * len(top):
+        # While a deeper list is still being fetched, show a shallower one.
+        top = []
+        for n in sorted({depth(period, year_top), *(d for d in FALLBACK if d < depth(period, year_top))},
+                        reverse=True):
+            cand = top_slugs(ranked, n)
+            if cand and sum(1 for s in cand if have(s) or s in ix) >= 0.9 * len(cand):
+                top = cand
+                break
+        if not top:
             continue
+        got = {}
         for s in top:
             if s in film_index and have(s):
                 b = _webp_b64(s)
                 if b:
-                    posters[film_index[s]] = b
+                    got[film_index[s]] = b
+        per[period] = got
         counts = dict(ranked)
         floor[period] = min(counts[s] for s in top)
+    return per, floor
+
+
+def embed(lists, film_index, year_top=YEAR_TOP):
+    """Every list's posters in one {film number: base64 WebP}, plus the floors."""
+    per, floor = embed_lists(lists, film_index, year_top)
+    posters = {}
+    for got in per.values():
+        posters.update(got)
     return posters, floor
 
 

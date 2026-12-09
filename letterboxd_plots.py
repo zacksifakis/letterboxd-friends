@@ -67,11 +67,16 @@ def pick(wanted, films, has_el, has_en, skipped, n, this_year):
     return out[:n]
 
 
+# Summaries cover every film that gets a poster (single years: top 100 since
+# Dec 2026, written nightly within a 2% weekly-usage budget).
+PLOT_YEAR_TOP = None
+
+
 def _state():
     import letterboxd_posters as lp
     import letterboxd_tmdb as tm
     import letterboxd_greek_titles as gt
-    return list(lp.wanted()), gt, tm.plots()
+    return list(lp.wanted(PLOT_YEAR_TOP or lp.YEAR_TOP)), gt, tm.plots()
 
 
 def fetch_facts(limit=30, log=print):

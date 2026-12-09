@@ -108,6 +108,31 @@ class MixedAlphabets(unittest.TestCase):
         self.assertEqual(pf.norm("Ο Tad και το Μαγικό Λυχνάρι"), "ο tad και το μαγικο λυχναρι")
         self.assertEqual(pf.norm("Coyote VS Acme"), "coyote vs acme")
 
+class PastPages(unittest.TestCase):
+    def test_past_day_pages(self):
+        import datetime
+        import letterboxd_pagecheck as pc
+        t = datetime.date(2026, 12, 9)
+        self.assertTrue(pc.past("https://www.athinorama.gr/tv/programma/20261104", t))
+        self.assertFalse(pc.past("www.athinorama.gr/tv/programma/20261209", t))
+        self.assertFalse(pc.past("https://www.athinorama.gr/tv/programma/simera/", t))
+        self.assertFalse(pc.past("https://cinema-her.com/", t))
+
+class Venues(unittest.TestCase):
+    def test_cinema_names_are_not_films(self):
+        lines = ["Πε 19/11", "Αγώνες Πείνας", "Τεχνόπολις 2000", "Τάλως 2110", "Οι Δαιμονισμένες",
+                 "Τεχνόπολις 2245", "Τάλως υπότ: 2000", "Κάτι Άλλο", "Τεχνόπολις μτγλτ: 1800", "Τάλως 1900"]
+        v = pf.venue_names(lines)
+        self.assertTrue(pf.is_venue("Τεχνόπολις", v))
+        self.assertTrue(pf.is_venue("Τάλως υπότ:", v))
+        self.assertFalse(pf.is_venue("Οι Δαιμονισμένες", v))
+
+    def test_greek_spelling_of_english_title(self):
+        import difflib
+        a, b = pf.sounds("Γουάιλντ Χορς Νάιν", True), pf.sounds("Wild Horse Nine", False)
+        self.assertGreaterEqual(difflib.SequenceMatcher(None, a, b).ratio(), 0.88)
+        self.assertEqual(pf.sounds("Clayface", False), pf.sounds("Κλέι Φέις", True))
+
 
 if __name__ == "__main__":
     unittest.main()

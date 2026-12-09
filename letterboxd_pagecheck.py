@@ -62,6 +62,19 @@ def same(url):
     return u.removeprefix("www.").rstrip("/")
 
 
+def past(url, today=None):
+    """A page for one day that has gone by: "…/programma/20261104", "…/2026-11-04"."""
+    import datetime
+    m = re.search(r"(?<!\d)(20\d\d)-?(\d\d)-?(\d\d)(?!\d)", url or "")
+    if not m:
+        return False
+    try:
+        day = datetime.date(*map(int, m.groups()))
+    except ValueError:
+        return False
+    return day < (today or datetime.date.today())
+
+
 def watch(url):
     """Remember a page you opened in the app, so the daily check covers it."""
     url = (url or "").strip()
@@ -109,9 +122,12 @@ def check_site(url, before, ignore=()):
     # a film the page now announces as coming soon (a premiere banner) isn't lost
     coming = {pf.norm(c) for c in res.get("coming", [])}
     def gone(found, text):
-        have = {pf.norm(t) for t in found.values()}     # by title too: a film's ID can change form
+        # by title too, without notes in brackets: a film's ID can change form, and
+        # "Ένας Γάτος με Καπέλο" is the same film as "… (Μεταγλωττισμένο)"
+        bare = lambda t: pf.norm(re.sub(r"\([^()]*\)", " ", t))
+        have = {pf.norm(t) for t in found.values()} | {bare(t) for t in found.values()}
         return [t for k, t in (before or {}).items() if k not in found and t and pf.norm(t) not in have
-                and pf.norm(t) in text and pf.norm(t) not in coming]
+                and bare(t) not in have and pf.norm(t) in text and pf.norm(t) not in coming]
     lost = gone(found, text)
     if unplaced or lost:                          # read again: only lasting trouble counts
         time.sleep(60)
@@ -137,7 +153,8 @@ def run(log=print):
     for url, opts in [(u, {"added": time.time(), "ignore": []}) for u in SEED] + list(_load(WATCH, {}).items()):
         if same(url) not in keys:                 # www. and the bare address are the same page
             keys.add(same(url))
-            w[url] = opts
+            if not past(url):                     # a day that's over: nothing left to check
+                w[url] = opts
     _save(WATCH, w)
     import letterboxd_pagefilms as pf
     prev = _load(RESULT, {}).get("sites", {})
@@ -199,11 +216,13 @@ def problems():
     """[(page, what, detail)] from the last check, for the health strip."""
     out = []
     for url, s in _load(RESULT, {}).get("sites", {}).items():
+        if past(url):
+            continue
         if s.get("error"):
             out.append((url, "couldn't be read", s["error"]))
         if s.get("unplaced"):
             out.append((url, f"{len(s['unplaced'])} film(s) couldn't be placed", ", ".join(s["unplaced"])))
-        if s.get("lost"):
+        if s.get("lost") and not re.search(r"/(simera|today|tonight)\b", url, re.I):   # yesterday's films leave a "today" page
             out.append((url, f"{len(s['lost'])} film(s) no longer found", ", ".join(s["lost"])))
     for p in _load(RESULT, {}).get("pairs", []):
         if p["missed"]:

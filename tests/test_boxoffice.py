@@ -108,6 +108,17 @@ class Guess(unittest.TestCase):
         self.assertIsNone(bo.match(rows, "Black Phone"))
 
 
+class Friday(unittest.TestCase):
+    def test_weekend_friday(self):
+        self.assertEqual(bo.friday("November 20-22, 2026"), "2026-11-20")
+        self.assertEqual(bo.friday("October 30-November 1, 2026"), "2026-10-30")
+
+    def test_holiday_weekend_from_wednesday(self):
+        # Thanksgiving's five-day weekend is still that Friday's weekend
+        self.assertEqual(bo.friday("November 25-29, 2026"), "2026-11-27")
+        self.assertEqual(bo.friday("July 2-5, 2026"), "2026-07-03")
+
+
 class Learn(unittest.TestCase):
     def setUp(self):
         import tempfile

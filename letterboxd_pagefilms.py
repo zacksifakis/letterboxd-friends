@@ -109,25 +109,32 @@ _EN = [("ph", "f"), ("th", "t"), ("ck", "k"), ("qu", "kv"), ("q", "k"), ("x", "k
        ("y", "i"), ("j", "dz")]
 
 
+def _en_word(s):
+    s = s.replace("aw", "o")                    # "Paw" as Greek writes it: Πο
+    s = re.sub(r"c(?=[eiy])", "s", s)
+    s = s.replace("c", "k")
+    s = re.sub(r"a([bdfgklmnprstvz])e$", r"ei\1", s)     # face → feis
+    s = re.sub(r"i([bdfgklmnprstvz])e$", "a\x01\\1", s)  # time → taim (kept apart from "ai" → "ei")
+    for a, b in _EN:
+        s = s.replace(a, b)
+    if len(s) > 3:
+        s = re.sub(r"e$", "", s)                # silent final e ("horse"; not "the")
+    s = s.replace("\x01", "i")
+    return s.replace("nt", "d").replace("mp", "b")         # as Greek spells them: ντ, μπ
+
+
 def sounds(s, greek):
     """A rough pronunciation key, so 'Κλέι Φέις' and 'Clayface' land close together."""
     if greek:                                    # "Κλέι": é and ι said apart, as in "clay"
         s = re.sub(r"([έάό])ι", lambda m: {"έ": "εj", "ά": "αj", "ό": "οj"}[m.group(1)], s.lower())
-    s = norm(s).replace(" ", "")
+        s = re.sub(r"(^|\s)γου(?=[αεηιοωάέήίόώ])", r"\1ου", s)     # "Γουάιλντ": Greek's English w
     if greek:
+        s = norm(s).replace(" ", "")
         for a, b in _GR:
             s = s.replace(a, b)
         s = "".join(_GR1.get(c, c) for c in s)
     else:
-        s = s.replace("aw", "o")                # "Paw" as Greek writes it: Πο
-        s = re.sub(r"c(?=[eiy])", "s", s)
-        s = s.replace("c", "k")
-        s = re.sub(r"a([bdfgklmnprstvz])e\b", r"ei\1", s)    # face → feis
-        s = re.sub(r"i([bdfgklmnprstvz])e\b", r"ai\1", s)    # time → taim
-        for a, b in _EN:
-            s = s.replace(a, b)
-        s = re.sub(r"e\b|e$", "", s)            # silent final e
-        s = s.replace("nt", "d").replace("mp", "b")   # as Greek spells them: ντ, μπ
+        s = "".join(_en_word(w) for w in norm(s).split())       # word by word, so "nine" ends where it ends
     s = s.replace("j", "i").replace("z", "s").replace("h", "").replace("v", "b")   # β is b or v
     return re.sub(r"(.)\1+", r"\1", s)
 
@@ -268,6 +275,13 @@ def match_line(line, ix, listing=False, year=None):
         if exact and not GREEK.search(first):
             return _pick(exact, ix["films"], hint), "title (first part)"
         if listing and GREEK.search(first):
+            # "Αγώνες Πείνας: Η Ανατολή του Θερισμού": the series is a film we know
+            # by its Greek title (The Hunger Games), so it's that series' new film.
+            series = {norm(head(ix["films"][c][0])) for c in ix["by_title"].get(f, []) if c in ix["films"]}
+            sequel = list(dict.fromkeys(sl for h, _, sl in ix["recent_heads"]
+                                        if h in series and norm(ix["films"][sl][0]) not in series))
+            if len(sequel) == 1:
+                return sequel[0], "series named in Greek"
             key = sounds(first, True)
             best = max(((difflib.SequenceMatcher(None, key, k).ratio(), sl) for _, k, sl in ix["recent_heads"]
                         if abs(len(k) - len(key)) <= 2), default=(0, None))
@@ -339,6 +353,30 @@ def match_card(c, ix):
     return None
 
 
+def venue_names(lines):
+    """Cinema names a listing puts before its times ("Τεχνόπολις 2030 2230",
+    "Κορνάρος 1815", "Τάλως υπότ: 2000"): the words before a time, three times or more."""
+    seen = {}
+    for l in lines:
+        m = TIME.search(l)
+        if not m:
+            continue
+        head = re.sub(r"(?:\s+\S+:)+\s*$", "", l[:m.start()]).strip(" :-–|,")
+        if head and len(head.split()) <= 3 and not re.search(r"\d", head):
+            seen[norm(head)] = seen.get(norm(head), 0) + 1
+    return {v for v, n in seen.items() if n >= 3 and v}
+
+
+def is_venue(line, venues):
+    return bool(venues) and norm(re.sub(r"(?:\s+\S+:)+\s*$", "", line).strip(" :")) in venues
+
+
+def _title_like(line, site_words):
+    return 3 <= len(line) <= 60 and len(line.split()) <= 10 and not TIME.search(line) \
+        and not re.search(r"\d{3,4}\b|www\.|https?:", line) and not line.endswith(".") \
+        and not line.startswith("(") and not is_label(line) and not set(norm(line).split()) <= site_words
+
+
 def films_on(url, limit=1000, cross_check=True):
     """{"url", "title", "films": [...], "unmatched": [...]} for a web page."""
     url, page = fetch(url)
@@ -375,9 +413,11 @@ def films_on(url, limit=1000, cross_check=True):
         add(ix["tt2slug"].get(tt, "imdb:" + tt), "IMDb link", "")
 
     lines = page_lines(page)
+    venues = venue_names(lines)
     unmatched, times_of, coming = [], {}, []
     page_title = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
     site_words = set(norm(htmlmod.unescape(page_title.group(1))).split()) if page_title else set()
+    searched = [0]
     for i, line in enumerate(lines):
         # notes in brackets ("(Ντοκιμαντέρ)", "(μτγλτ)") can sit between a title and its times
         nxt = [l for l in lines[i + 1:i + 6] if not (l.startswith("(") and l.endswith(")"))]
@@ -396,12 +436,20 @@ def films_on(url, limit=1000, cross_check=True):
                 break
         after = after[:6]
         listing = (bool(after) and bool(nxt) and nxt[0] in after) or bool(year)
+        if is_venue(line, venues):
+            continue                            # "Τάλως", "Τεχνόπολις υπότ:": a cinema, not a film
         if any(upcoming(l) for l in [line] + after + nxt[:1]):
             coming.append(line)
             continue                            # "coming soon": not playing yet, so left out
         hit = match_line(line, ix, listing, year)
         if not hit and year and 2 <= len(line) <= 80 and not is_label(line) and not re.search(r"\d{3,}", line):
             found_it = letterboxd_search(line, year)          # not in your lists: ask Letterboxd, with the year
+            if found_it:
+                SEARCHED[found_it[0]] = found_it
+                hit = (found_it[0], "Letterboxd search")
+        if not hit and listing and searched[0] < 30 and _title_like(line, site_words):
+            searched[0] += 1                    # a new release none of your friends has logged yet
+            found_it = letterboxd_search(line)
             if found_it:
                 SEARCHED[found_it[0]] = found_it
                 hit = (found_it[0], "Letterboxd search")
@@ -962,7 +1010,7 @@ def director_by_sound(greek_name):
     return None
 
 
-def by_director(film_url, ix):
+def by_director(film_url, ix, keep=None):
     """
     The film a cinema's film page is about, from the director (and year) it
     gives: that director's film from that year on Letterboxd, else their newest.
@@ -990,6 +1038,8 @@ def by_director(film_url, ix):
         return None
     films = list(dict.fromkeys(re.findall(r'data-film-slug="([^"]+)"', r.text)
                                or re.findall(r'/film/([a-z0-9-]+)/', r.text)))
+    if keep and keep in films:                  # an old film by this director: a reissue, so it was right
+        return keep
     if year:                                    # the director's film from that year
         dated = [f for f in films if ix["films"].get(f, ("", ""))[1] in (year, str(int(year) - 1))
                  or f.endswith("-" + year)]
@@ -1071,7 +1121,7 @@ def cross_checked(found, order, unmatched, helper_url, ix, times_of={}):
             continue
         better = h["slug"] if h["slug"] and h["how"] in STRONG and h["slug"] != key else None
         if not better and h["href"] and old_namesake:
-            better = by_director(h["href"], ix)        # an old namesake: ask the film's own page
+            better = by_director(h["href"], ix, keep=key)   # an old namesake: ask the film's own page
         if better and better != key and better not in found:
             found[better] = dict(f, key=better, how=f"corrected by {site}", checked=site)
             order[order.index(key)] = better

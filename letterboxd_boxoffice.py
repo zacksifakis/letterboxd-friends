@@ -193,7 +193,12 @@ def friday(label, today=None):
     with no label, the last Friday before today (charts come out Sunday/Monday)."""
     m = re.match(r"([A-Za-z]{3})[a-z]*\.? (\d{1,2}).*?(\d{4})", label or "")
     if m and m.group(1).lower() in _MONTHS:
-        return datetime.date(int(m.group(3)), _MONTHS.index(m.group(1).lower()) + 1, int(m.group(2))).isoformat()
+        d = datetime.date(int(m.group(3)), _MONTHS.index(m.group(1).lower()) + 1, int(m.group(2)))
+        # A holiday weekend charted from Wednesday or Thursday ("November 25-29",
+        # Thanksgiving) is still that Friday's weekend.
+        if d.weekday() in (2, 3):
+            d += datetime.timedelta(days=4 - d.weekday())
+        return d.isoformat()
     d = today or datetime.date.today()
     return (d - datetime.timedelta(days=(d.weekday() - 4) % 7 or 7)).isoformat()
 

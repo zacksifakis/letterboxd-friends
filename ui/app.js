@@ -789,6 +789,18 @@ document.addEventListener("keydown", e => {
 // One web address is a page to read; anything else is a list of films.
 const isAddress = v => !/\n/.test(v) && /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(v);
 
+let pageSort = "seats";
+try { pageSort = localStorage.getItem("pageSort") || "seats"; } catch (e) {}
+// Highest average first, like the main list's rating sort: under 10 ratings the
+// average says little, so those come after; unrated films last; ties by seats.
+const byRating = films => films.slice().sort((a, b) => {
+  const ra = a.rating != null, rb = b.rating != null;
+  if (ra !== rb) return ra ? -1 : 1;
+  const fa = (a.ratings || 0) < 10, fb = (b.ratings || 0) < 10;
+  if (ra && fa !== fb) return fa ? 1 : -1;
+  return (b.rating || 0) - (a.rating || 0) || b.seats - a.seats;
+});
+
 async function findPageFilms(){
   const url = $("pageUrl").value.trim();
   if (!url) return;
@@ -820,13 +832,27 @@ async function findPageFilms(){
         + `</div>` + (x.times.length ? `<div class="mv">${x.times.join(" \u00b7 ")}</div>` : "")
         + `</div></div>`;
     };
-    $("pageOut").innerHTML =
-        `<div class="muted" style="margin-bottom:6px">${d.films.length} films `
-      + (d.url ? `on <a href="${d.url}" target="_blank" rel="noopener">${d.title}</a>` : "in your list")
-      + (d.checkedWith ? ` \u00b7 titles checked against <a href="${d.checkedWith}" target="_blank" rel="noopener">${new URL(d.checkedWith).hostname.replace("www.", "")}</a>` : "")
-      + `</div>`
-      + `<div class="madlist">${d.films.map(row).join("") || '<div class="muted">no films recognised on that page</div>'}</div>`
-      + (d.unmatched.length ? `<div class="muted" style="margin-top:8px">Couldn't place: ${d.unmatched.join(", ")}</div>` : "");
+    const show = () => {
+      const films = pageSort === "rating" ? byRating(d.films) : d.films;
+      const opt = (k, label, tip) => `<span class="chip${pageSort === k ? " on" : ""}" data-psort="${k}" title="${tip}">${label}</span>`;
+      $("pageOut").innerHTML =
+          `<div class="muted" style="margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">`
+        + `<span>${d.films.length} films `
+        + (d.url ? `on <a href="${d.url}" target="_blank" rel="noopener">${d.title}</a>` : "in your list")
+        + (d.checkedWith ? ` \u00b7 titles checked against <a href="${d.checkedWith}" target="_blank" rel="noopener">${new URL(d.checkedWith).hostname.replace("www.", "")}</a>` : "")
+        + `</span><span style="flex:1"></span><span class="chips" style="margin:0">rank by `
+        + opt("seats", "seats", "how many of the people you follow have seen it")
+        + opt("rating", "rating", "their average rating; films with under 10 ratings come after, unrated ones last")
+        + `</span></div>`
+        + `<div class="madlist">${films.map(row).join("") || '<div class="muted">no films recognised on that page</div>'}</div>`
+        + (d.unmatched.length ? `<div class="muted" style="margin-top:8px">Couldn't place: ${d.unmatched.join(", ")}</div>` : "");
+      $("pageOut").querySelectorAll("[data-psort]").forEach(el => el.onclick = () => {
+        pageSort = el.dataset.psort;
+        try { localStorage.setItem("pageSort", pageSort); } catch (e) {}
+        show();
+      });
+    };
+    show();
   } catch (e) {
     $("pageOut").innerHTML = '<div class="muted">something went wrong reading that page</div>';
   } finally {

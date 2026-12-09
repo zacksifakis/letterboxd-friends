@@ -73,6 +73,7 @@
         padding:5px 11px;border-radius:20px;cursor:pointer;font-size:12.5px;position:relative}
   .chip:hover{border-color:var(--green);color:var(--green)}
   .chip.has{color:var(--text);border-color:#3a4650}
+  .chip.on{color:var(--green);border-color:var(--green)}
   .chip .age{font-size:10px;opacity:.55;margin-left:5px}
   .chip.stale .age{color:var(--orange);opacity:.9}
   pre{background:#0e1216;border:1px solid var(--line);border-radius:7px;padding:12px;

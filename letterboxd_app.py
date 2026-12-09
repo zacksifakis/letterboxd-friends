@@ -93,12 +93,17 @@ def saved_periods():
     return out
 
 
+def rank_key(d):
+    """Most seats first; a tie (same rank) by average rating, highest first, unrated last."""
+    return (-d["count"], -d["rating"] if d.get("rating") else 1, -(d.get("ratings") or 0))
+
+
 def read_results(period):
     data = load_csv(csv_path(period))
     if data is None:
         return None
     rows = [{"slug": s, **v} for s, v in data.items()]
-    rows.sort(key=lambda d: -d["count"])
+    rows.sort(key=rank_key)
     return rows
 
 
@@ -122,7 +127,7 @@ def all_results():
             if dec in has_audit:
                 r["src"] = dec
     rows = list(merged.values())
-    rows.sort(key=lambda d: -d["count"])
+    rows.sort(key=rank_key)
     return rows
 
 
@@ -1218,7 +1223,7 @@ def page_films(url="", text=""):
             json.dump(imdb_lb, fh)
     seen = set()
     out = [x for x in out if not (x["slug"] and (x["slug"] in seen or seen.add(x["slug"])))]
-    out.sort(key=lambda x: -x["seats"])
+    out.sort(key=lambda x: (-x["seats"], -x["rating"] if x.get("rating") else 1, -(x.get("ratings") or 0)))
     return {"url": res["url"], "title": res["title"], "films": out, "unmatched": res["unmatched"],
             "checkedWith": res.get("checkedWith")}
 

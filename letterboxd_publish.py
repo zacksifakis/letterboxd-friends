@@ -21,6 +21,9 @@ import datetime
 HOME = os.path.expanduser("~")
 
 
+RATED = {}      # slug -> (average rating, number of ratings), for ordering ties
+
+
 def load(path):
     rows = {}
     with open(path, newline="") as f:
@@ -31,7 +34,20 @@ def load(path):
             rows[slug] = (r.get("Film Title") or slug,
                           (r.get("Year") or "").strip(),
                           int(r.get("Friend Watch Count") or 0))
+            try:
+                RATED[slug] = (float(r.get("Avg Rating") or 0), int(r.get("Ratings") or 0))
+            except ValueError:
+                pass
     return rows
+
+
+def ordered(rows):
+    """Most seats first; films with the same seats (they share a rank) by their
+    average rating, highest first, and unrated ones last."""
+    def key(kv):
+        avg, n = RATED.get(kv[0], (0, 0))
+        return (-kv[1][2], -avg if avg else 1, -n)
+    return sorted(rows.items(), key=key)
 
 
 def house_size():
@@ -180,9 +196,8 @@ def main():
                 if subset and subset == mine:
                     stamp = dec[1]
 
-        ordered = sorted(rows.items(), key=lambda kv: -kv[1][2])
         packed = []
-        for slug, (title, year, count) in ordered:
+        for slug, (title, year, count) in ordered(rows):
             if slug not in index:
                 index[slug] = len(films)
                 films.append([slug, title, year])

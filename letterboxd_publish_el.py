@@ -102,7 +102,7 @@ def build_data():
                 if subset and subset == {s: c for s, (_, _, c) in rows.items()}:
                     stamp = dec[1]
         packed = []
-        for slug, (title, year, count) in sorted(rows.items(), key=lambda kv: -kv[1][2]):
+        for slug, (title, year, count) in base.ordered(rows):
             if slug not in index:
                 if slug in official:
                     el = official[slug][0]

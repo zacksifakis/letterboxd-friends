@@ -272,7 +272,7 @@ def main():
     # the evening's summaries.
     try:
         import letterboxd_plots as plots
-        plots.fetch_facts(30, log=refresh.log)
+        plots.fetch_facts(150, log=refresh.log)        # fact sheets for summaries (30 until Dec 2026)
     except Exception as e:
         refresh.log(f"--- plot facts: ERROR {e}")
 

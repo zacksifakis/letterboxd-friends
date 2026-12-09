@@ -17,6 +17,7 @@ are ever written. A film nobody can summarise is set aside, not retried.
 
 import os
 import re
+import time
 import sys
 import json
 import html
@@ -108,6 +109,7 @@ def fetch_facts(limit=30, log=print):
             fails += 1
             if fails >= 3:
                 break                             # Letterboxd isn't answering: next hour
+        time.sleep(1.0)                           # gentle on Letterboxd
     if added:
         _save(FACTS, facts)
     log(f"--- plot facts: {added} added, {len(todo) - added} left for later")
